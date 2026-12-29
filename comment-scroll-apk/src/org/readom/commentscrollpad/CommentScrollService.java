@@ -166,9 +166,13 @@ public class CommentScrollService extends AccessibilityService {
     /** Returns the scrollable highlighted-text comment sheet; caller must recycle it. */
     private AccessibilityNodeInfo findCommentList() {
         AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null) return null;
+        if (root == null) {
+            Log.d(TAG, "find: root=null");
+            return null;
+        }
         CharSequence pkg = root.getPackageName();
         if (pkg == null || !pkg.toString().contains("weread")) {
+            Log.d(TAG, "find: pkg=" + pkg);
             root.recycle();
             return null;
         }
@@ -193,7 +197,10 @@ public class CommentScrollService extends AccessibilityService {
                     // also accept a partial-height sheet anchored lower on screen.
                     boolean fullScreen = h >= dm.heightPixels * 0.45 && top <= dm.heightPixels * 0.15;
                     boolean lower = h >= dm.heightPixels * 0.25 && top >= dm.heightPixels * 0.10;
-                    if ((fullScreen || lower) && isCommentSheet(node, words)) {
+                    boolean sheet = isCommentSheet(node, words);
+                    Log.d(TAG, "scrollable " + bounds + " screenH=" + dm.heightPixels
+                            + " full=" + fullScreen + " lower=" + lower + " sheet=" + sheet);
+                    if ((fullScreen || lower) && sheet) {
                         int score = h + (top > dm.heightPixels * 0.35 ? 1000 : 0);
                         if (score > bestScore) {
                             if (best != null) best.recycle();
@@ -250,7 +257,10 @@ public class CommentScrollService extends AccessibilityService {
             }
         } catch (Exception ignored) {
         }
-        return (marked || bottomBar) && commentDescs >= 1;
+        boolean result = (marked || bottomBar) && commentDescs >= 1;
+        Log.d(TAG, "sheetCheck marked=" + marked + " bottomBar=" + bottomBar
+                + " descs=" + commentDescs + " seen=" + seen);
+        return result;
     }
 
     private static boolean matches(String value, String[] words) {
