@@ -1,0 +1,201 @@
+name: Rebuild Readom entry with SW_LID kernel
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            lzop libncurses-dev bc flex bison build-essential git python3 curl ca-certificates \
+            gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi
+
+      - name: Assemble uploaded build inputs
+        run: |
+          cat input-parts/part-* > build-inputs.tgz
+          echo "b625973930fcb036caffceb206b9e3941232af31155ed8c27d5cbf22693e7049  build-inputs.tgz" | sha256sum -c -
+          tar -xzf build-inputs.tgz
+          python3 - <<'PY'
+          from pathlib import Path
+          old = '0645281d45c47c9be67a305be06cdaab8d875e9a67389433f173c8bdd2a91b77'
+          new = '1491ef75d33d3bb2d8a305700a7dba47c79512839b9aa7d483a9d204ef2591d0'
+          conf = Path('inputs/pw3-preinit.conf')
+          text = conf.read_text()
+          assert old in text
+          Path('inputs/pw3-preinit-patched.conf').write_text(text.replace(old, new))
+          man = Path('inputs/manifest.json')
+          mtext = man.read_text()
+          assert old in mtext
+          man.write_text(mtext.replace(old, new))
+          print('patched preinit conf and manifest system sha ->', new)
+          PY
+          mkdir -p stage/installer stage/screens stage/bundled
+          cp inputs/manifest.json stage/installer/manifest.json
+          cp inputs/pw3_data_template.bin stage/installer/pw3_data_template.bin
+          cp inputs/screens.bin stage/screens/screens.bin
+          cp inputs/screens-build-result.json stage/screens/build-result.json
+          cp inputs/pw4_bundled_epdc.bin stage/bundled/epdc_ED060KC4.fw
+          cp inputs/pw4_bundled_wifi.bin stage/bundled/fw_bcmdhd_sr.bin
+          cp inputs/pw4_bundled_nvram.bin stage/bundled/nvram_wfo.txt
+          cp inputs/pw4_bundled_bt.bin stage/bundled/BCM4343A1.hcd
+          ls -lh inputs/ stage/installer/ stage/screens/ stage/bundled/
+
+      - name: Download and verify Amazon GPL 5.18.1.1.1 kernel source
+        run: |
+          curl -fL --retry 3 --connect-timeout 30 \
+            -o gpl.tar.gz https://kindledownloads.s3.amazonaws.com/Kindle_src_5.18.1.1.1_4769680023.tar.gz
+          echo "dba51e8ea149859289613c54828150e303412c760456828a87d1c8abef0a2bca  gpl.tar.gz" | sha256sum -c -
+          tar -xzf gpl.tar.gz gplrelease/linux-4.1.15.tar.gz
+          echo "2f23721d545186bdd6fc83d3b0a3e13024e6ac1826594f410c817bb571f4a054  gplrelease/linux-4.1.15.tar.gz" | sha256sum -c -
+          mkdir -p k4.1
+          tar -xzf gplrelease/linux-4.1.15.tar.gz -C k4.1
+          sed -n '62p' k4.1/drivers/char/rex_hall.c
+
+      - name: Materialize AOSP arm-linux-androideabi-4.9 toolchain (pinned)
+        run: |
+          REV=0390252b6bcc6217966ade31d07f8b12f6f78f89
+          mkdir -p toolchain
+          if curl -fL --retry 2 --connect-timeout 30 -o gcc49.tar.gz \
+            "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/+archive/${REV}.tar.gz"; then
+            tar -xzf gcc49.tar.gz -C toolchain
+          else
+            echo "googlesource archive failed; falling back to TUNA mirror"
+            git init -q toolchain
+            git -C toolchain remote add origin \
+              https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9
+            git -C toolchain fetch --depth 1 origin "$REV"
+            git -C toolchain checkout -q FETCH_HEAD
+          fi
+          test -x toolchain/bin/arm-linux-androidkernel-gcc
+          toolchain/bin/arm-linux-androidkernel-gcc --version
+
+      - name: Apply 0001-0038 PW4 patch series
+        run: |
+          mkdir -p port
+          tar -xzf pw4-port.tgz -C port
+          find port -type f \( -name '*.patch' -o -name '*.config' -o -name '*.txt' \) -exec sed -i 's/\r$//' {} +
+          git -C k4.1 init -q
+          python3 port/apply-patch-series.py k4.1 port/patches/*.patch
+          sed -n '62p' k4.1/drivers/char/rex_hall.c
+
+      - name: Merge config and build zImage
+        run: |
+          export ARCH=arm
+          export CROSS_COMPILE="$GITHUB_WORKSPACE/toolchain/bin/arm-linux-androidkernel-"
+          export KCFLAGS="-fno-pic -fno-pie"
+          export KBUILD_BUILD_TIMESTAMP='Wed Oct 7 00:00:00 UTC 2026'
+          HOST_CFLAGS="-Wall -O2 -fomit-frame-pointer -std=gnu89 -fcommon"
+          mkdir -p out
+          (cd k4.1 && KCONFIG_CONFIG="$GITHUB_WORKSPACE/out/.config" ARCH=arm \
+            scripts/kconfig/merge_config.sh -m -O "$GITHUB_WORKSPACE/out" \
+            "$GITHUB_WORKSPACE/port/stock-kernel-config.txt" \
+            "$GITHUB_WORKSPACE/port/android-4.1-draft.config")
+          make -C k4.1 O="$GITHUB_WORKSPACE/out" ARCH=arm HOSTCFLAGS="$HOST_CFLAGS" olddefconfig
+          make -C k4.1 O="$GITHUB_WORKSPACE/out" -j2 ARCH=arm HOSTCFLAGS="$HOST_CFLAGS" zImage
+          sha256sum out/arch/arm/boot/zImage
+
+      - name: Derive kernel footprint
+        run: |
+          python3 tools/derive_kernel_footprint.py --profile pw4 \
+            --source k4.1 --build out \
+            --tools-prefix "$GITHUB_WORKSPACE/toolchain/bin/arm-linux-androidkernel-" \
+            --output footprint
+          cat footprint/footprint.json
+
+      - name: Build ARM static musl-gcc
+        run: |
+          curl -fL --retry 3 -o musl.tar.gz https://musl.libc.org/releases/musl-1.2.5.tar.gz
+          echo "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4  musl.tar.gz" | sha256sum -c -
+          mkdir -p musl-build
+          tar -xzf musl.tar.gz -C musl-build
+          cd musl-build/musl-1.2.5
+          CC=arm-linux-gnueabi-gcc AR=arm-linux-gnueabi-ar RANLIB=arm-linux-gnueabi-ranlib \
+            ./configure --target=arm-linux-musleabi --prefix="$GITHUB_WORKSPACE/musl-arm" \
+            --disable-shared --enable-wrapper=gcc CFLAGS='-Os -march=armv7-a -mfloat-abi=soft'
+          make -j2
+          make install
+          "$GITHUB_WORKSPACE/musl-arm/bin/musl-gcc" --version
+
+      - name: Fetch pinned zstd source
+        run: |
+          curl -fL --retry 3 -o zstd-1.5.6.tar.gz \
+            https://github.com/facebook/zstd/releases/download/v1.5.6/zstd-1.5.6.tar.gz
+          echo "8c29e06cf42aacc1eafc4077ae2ec6c6fcb96a626157e0593d5e82a34fd403c1  zstd-1.5.6.tar.gz" | sha256sum -c -
+
+      - name: Write build-host config
+        run: |
+          python3 - <<'PY'
+          import json, os, socket
+          ws = os.environ['GITHUB_WORKSPACE']
+          host = {
+              'hostname': socket.gethostname(),
+              'arm_tools': '/usr/bin/arm-linux-gnueabi-',
+              'musl_gcc': ws + '/musl-arm/bin/musl-gcc',
+              'android_kernel_source': ws + '/k4.1',
+              'android_kernel_build': ws + '/out',
+              'module_kernel_source': ws + '/k4.1',
+              'module_kernel_output': ws + '/out',
+              'entry_work': ws + '/entry-work',
+              'aosp_out': ws + '/out',
+          }
+          open('build-host.json', 'w').write(json.dumps(host, indent=2) + '\n')
+          print(json.dumps(host, indent=2))
+          PY
+
+      - name: Build handoff module
+        run: |
+          export READOM_BUILD_HOST="$GITHUB_WORKSPACE/build-host.json"
+          export READOM_ARM_TOOLS="$GITHUB_WORKSPACE/toolchain/bin/"
+          python3 readom-src/boot/build_module.py readom-src/boot/profiles/pw4-5.18.1.1.1.json \
+            --kernel out/arch/arm/boot/zImage \
+            --public-initramfs inputs/public_initramfs_payload.bin \
+            --cmdline inputs/cmdline.txt \
+            --kernel-source k4.1 --kernel-output out \
+            --footprint inputs/footprint.json \
+            --output module-out
+          cat module-out/build-result.json
+
+      - name: Build Readom launcher entry
+        run: |
+          export READOM_BUILD_HOST="$GITHUB_WORKSPACE/build-host.json"
+          export READOM_ARM_TOOLS="$GITHUB_WORKSPACE/toolchain/bin/"
+          python3 tools/run_launcher.py \
+            --profile readom-src/boot/profiles/pw4-5.18.1.1.1.json \
+            --module module-out \
+            --kernel out/arch/arm/boot/zImage \
+            --public-initramfs inputs/public_initramfs_payload.bin \
+            --cmdline inputs/cmdline.txt \
+            --preinit-conf inputs/pw3-preinit-patched.conf \
+            --output launcher-out \
+            --data android/data.img:2147483648 \
+            --installer stage/installer \
+            --screens stage/screens \
+            --system-image inputs/footprint.json \
+            --release-url https://github.com/zmnqaz/kindle_android_readom/releases/download/v1.0.3 \
+            --ca-bundle inputs/pw3_ca_bundle.bin \
+            --zstd-archive zstd-1.5.6.tar.gz \
+            --name Readom.sh --title Readom \
+            --icon icon.png \
+            --bundled-firmware stage/bundled
+          cp launcher-out/Readom.sh Readom-rebuilt.sh
+          ls -lh Readom-rebuilt.sh
+          sha256sum Readom-rebuilt.sh
+
+      - name: Upload rebuilt entry
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: readom-rebuilt
+          if-no-files-found: warn
+          path: |
+            Readom-rebuilt.sh
+            launcher-out/build-result.json
+            module-out/build-result.json
+            module-out/target-lock.h
