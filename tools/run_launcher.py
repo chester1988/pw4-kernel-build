@@ -26,9 +26,8 @@ _EXTRA = ['-Wno-error=format-truncation', '-Wno-error=stringop-truncation',
 def _run(cmd, *args, **kwargs):
     if isinstance(cmd, list) and cmd and cmd[0] == build_launcher.HOST['musl_gcc'] and '-c' in cmd:
         cmd = list(cmd)
-        for flag in _EXTRA:
-            if flag not in cmd:
-                cmd.insert(1, flag)
+        extra = [x for x in _EXTRA if x not in cmd]
+        cmd[1:1] = extra
     return _orig_run(cmd, *args, **kwargs)
 
 
