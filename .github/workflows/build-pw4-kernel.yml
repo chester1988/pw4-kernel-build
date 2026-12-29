@@ -71,13 +71,27 @@ jobs:
           ls -lh out/arch/arm/boot/zImage
           sha256sum out/arch/arm/boot/zImage
 
+      - name: Derive PW4 kernel footprint
+        run: |
+          python3 tools/derive_kernel_footprint.py --profile pw4 \
+            --source k4.1 --build out \
+            --tools-prefix "$GITHUB_WORKSPACE/toolchain/bin/arm-linux-androidkernel-" \
+            --output footprint
+          cat footprint/footprint.json
+
       - name: Upload kernel artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: pw4-kernel-zimage
           if-no-files-found: warn
+          include-hidden-files: true
           path: |
             out/arch/arm/boot/zImage
+            out/arch/arm/boot/Image
+            out/arch/arm/boot/compressed/vmlinux
             out/.config
+            out/vmlinux
             out/System.map
+            footprint/footprint.json
+            footprint/decompressor-disassembly.txt
