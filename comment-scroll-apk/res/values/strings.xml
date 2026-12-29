@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Comment scroll pad</string>
+    <string name="service_desc">Shows up/down buttons on the WeRead comment sheet so it can be scrolled without dragging the e-ink screen.</string>
+    <string name="scroll_up">Scroll up</string>
+    <string name="scroll_down">Scroll down</string>
+</resources>
