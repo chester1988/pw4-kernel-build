@@ -102,8 +102,10 @@ jobs:
           cp port/stock-kernel-config.txt "$GITHUB_WORKSPACE/stock-out/.config"
           make -C k4.1-stock O="$GITHUB_WORKSPACE/stock-out" ARCH=arm HOSTCFLAGS="$HOST_CFLAGS" olddefconfig
           grep -E '^CONFIG_PAGE_OFFSET|^CONFIG_MODVERSIONS|^CONFIG_LOCALVERSION' "$GITHUB_WORKSPACE/stock-out/.config"
+          make -C k4.1-stock O="$GITHUB_WORKSPACE/stock-out" -j2 ARCH=arm HOSTCFLAGS="$HOST_CFLAGS" vmlinux
           make -C k4.1-stock O="$GITHUB_WORKSPACE/stock-out" -j2 ARCH=arm HOSTCFLAGS="$HOST_CFLAGS" modules
           ls -lh "$GITHUB_WORKSPACE/stock-out/Module.symvers"
+          grep -E 'module_layout' "$GITHUB_WORKSPACE/stock-out/Module.symvers" || true
 
       - name: Merge config and build zImage
         run: |
