@@ -6,7 +6,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
 
@@ -85,6 +85,19 @@ jobs:
           python3 port/apply-patch-series.py k4.1 port/patches/*.patch
           sed -n '62p' k4.1/drivers/char/rex_hall.c
 
+      - name: Build unpatched stock kernel tree for the handoff module
+        run: |
+          mkdir -p k4.1-stock stock-out
+          tar -xzf gplrelease/linux-4.1.15.tar.gz -C k4.1-stock
+          export ARCH=arm
+          export CROSS_COMPILE="$GITHUB_WORKSPACE/toolchain/bin/arm-linux-androidkernel-"
+          HOST_CFLAGS="-Wall -O2 -fomit-frame-pointer -std=gnu89 -fcommon"
+          cp port/stock-kernel-config.txt "$GITHUB_WORKSPACE/stock-out/.config"
+          make -C k4.1-stock O="$GITHUB_WORKSPACE/stock-out" ARCH=arm HOSTCFLAGS="$HOST_CFLAGS" olddefconfig
+          grep -E '^CONFIG_PAGE_OFFSET|^CONFIG_MODVERSIONS|^CONFIG_LOCALVERSION' "$GITHUB_WORKSPACE/stock-out/.config"
+          make -C k4.1-stock O="$GITHUB_WORKSPACE/stock-out" -j2 ARCH=arm HOSTCFLAGS="$HOST_CFLAGS" modules
+          ls -lh "$GITHUB_WORKSPACE/stock-out/Module.symvers"
+
       - name: Merge config and build zImage
         run: |
           export ARCH=arm
@@ -140,8 +153,8 @@ jobs:
               'musl_gcc': ws + '/musl-arm/bin/musl-gcc',
               'android_kernel_source': ws + '/k4.1',
               'android_kernel_build': ws + '/out',
-              'module_kernel_source': ws + '/k4.1',
-              'module_kernel_output': ws + '/out',
+              'module_kernel_source': ws + '/k4.1-stock',
+              'module_kernel_output': ws + '/stock-out',
               'entry_work': ws + '/entry-work',
               'aosp_out': ws + '/out',
           }
@@ -157,7 +170,7 @@ jobs:
             --kernel out/arch/arm/boot/zImage \
             --public-initramfs inputs/public_initramfs_payload.bin \
             --cmdline inputs/cmdline.txt \
-            --kernel-source "$GITHUB_WORKSPACE/k4.1" --kernel-output "$GITHUB_WORKSPACE/out" \
+            --kernel-source "$GITHUB_WORKSPACE/k4.1-stock" --kernel-output "$GITHUB_WORKSPACE/stock-out" \
             --footprint inputs/footprint.json \
             --output module-out || { echo "--- MODULE BUILD LOG ---"; cat module-out/build.log; exit 1; }
           cat module-out/build-result.json
