@@ -59,6 +59,7 @@ jobs:
           export ARCH=arm
           export CROSS_COMPILE="$GITHUB_WORKSPACE/toolchain/bin/arm-linux-androidkernel-"
           export KCFLAGS="-fno-pic -fno-pie"
+          export HOSTCFLAGS="-Wall -O2 -fomit-frame-pointer -std=gnu89 -fcommon"
           export KBUILD_BUILD_TIMESTAMP='Wed Oct 7 00:00:00 UTC 2026'
           mkdir -p out
           (cd k4.1 && KCONFIG_CONFIG="$GITHUB_WORKSPACE/out/.config" ARCH=arm \
