@@ -23,6 +23,7 @@ jobs:
           echo "b625973930fcb036caffceb206b9e3941232af31155ed8c27d5cbf22693e7049  build-inputs.tgz" | sha256sum -c -
           tar -xzf build-inputs.tgz
           python3 - <<'PY'
+          import json
           from pathlib import Path
           old = '0645281d45c47c9be67a305be06cdaab8d875e9a67389433f173c8bdd2a91b77'
           new = '1491ef75d33d3bb2d8a305700a7dba47c79512839b9aa7d483a9d204ef2591d0'
