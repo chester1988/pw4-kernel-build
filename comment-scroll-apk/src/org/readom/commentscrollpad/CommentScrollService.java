@@ -68,6 +68,9 @@ public class CommentScrollService extends AccessibilityService {
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.BOTTOM | Gravity.RIGHT;
         DisplayMetrics dm = getResources().getDisplayMetrics();
+        int btn = dp(dm, 44);
+        lp.width = btn; // keep the touchable window as narrow as the buttons
+        lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
         lp.x = dp(dm, 12);
         lp.y = dp(dm, 56); // clear of the 48dp navigation bar
         lp.windowAnimations = 0; // no transition animation on e-ink
