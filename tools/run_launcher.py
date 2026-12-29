@@ -18,15 +18,17 @@ import build_launcher  # noqa: E402
 build_launcher.build_incremental = lambda image, expect_sha256: 'eng.u.20261127.053955'
 
 _orig_run = build_launcher.subprocess.run
-_EXTRA = ['-Wno-error=format-truncation', '-Wno-error=stringop-truncation',
-          '-Wno-error=array-bounds', '-Wno-error=maybe-uninitialized',
-          '-I', str(ROOT / 'preinit')]
+_WARN = ['-Wno-error=format-truncation', '-Wno-error=stringop-truncation',
+         '-Wno-error=array-bounds', '-Wno-error=maybe-uninitialized']
+_INC = str(ROOT / 'preinit')
 
 
 def _run(cmd, *args, **kwargs):
     if isinstance(cmd, list) and cmd and cmd[0] == build_launcher.HOST['musl_gcc'] and '-c' in cmd:
         cmd = list(cmd)
-        extra = [x for x in _EXTRA if x not in cmd]
+        extra = [x for x in _WARN if x not in cmd]
+        if _INC not in cmd:
+            extra += ['-I', _INC]
         cmd[1:1] = extra
     return _orig_run(cmd, *args, **kwargs)
 
