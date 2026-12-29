@@ -157,9 +157,9 @@ jobs:
             --kernel out/arch/arm/boot/zImage \
             --public-initramfs inputs/public_initramfs_payload.bin \
             --cmdline inputs/cmdline.txt \
-            --kernel-source k4.1 --kernel-output out \
+            --kernel-source "$GITHUB_WORKSPACE/k4.1" --kernel-output "$GITHUB_WORKSPACE/out" \
             --footprint inputs/footprint.json \
-            --output module-out
+            --output module-out || { echo "--- MODULE BUILD LOG ---"; cat module-out/build.log; exit 1; }
           cat module-out/build-result.json
 
       - name: Build Readom launcher entry
@@ -198,4 +198,5 @@ jobs:
             Readom-rebuilt.sh
             launcher-out/build-result.json
             module-out/build-result.json
+            module-out/build.log
             module-out/target-lock.h
