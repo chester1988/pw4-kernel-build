@@ -43,7 +43,7 @@ public class CommentScrollService extends AccessibilityService {
     private static final String TAG = "CommentScrollPad";
     private static final String DEFAULT_MARKERS = "划线";
     private static final long EVENT_THROTTLE_MS = 150L;
-    private static final long POLL_INTERVAL_MS = 800L;
+    private static final long POLL_INTERVAL_MS = 1200L;
     private static final long STEP_INTERVAL_MS = 140L;
     private static final int MAX_NODES = 400;
 
@@ -167,12 +167,10 @@ public class CommentScrollService extends AccessibilityService {
     private AccessibilityNodeInfo findCommentList() {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) {
-            Log.d(TAG, "find: root=null");
             return null;
         }
         CharSequence pkg = root.getPackageName();
         if (pkg == null || !pkg.toString().contains("weread")) {
-            Log.d(TAG, "find: pkg=" + pkg);
             root.recycle();
             return null;
         }
@@ -199,8 +197,6 @@ public class CommentScrollService extends AccessibilityService {
                     boolean fullScreen = h >= dm.heightPixels * 0.45 && top <= dm.heightPixels * 0.15;
                     boolean lower = h >= dm.heightPixels * 0.25 && top >= dm.heightPixels * 0.10;
                     boolean sheet = isCommentSheet(node, words, bottomBar);
-                    Log.d(TAG, "scrollable " + bounds + " screenH=" + dm.heightPixels
-                            + " full=" + fullScreen + " lower=" + lower + " sheet=" + sheet);
                     if ((fullScreen || lower) && sheet) {
                         int score = h + (top > dm.heightPixels * 0.35 ? 1000 : 0);
                         if (score > bestScore) {
@@ -237,7 +233,6 @@ public class CommentScrollService extends AccessibilityService {
                 if (n == null) continue;
                 String id = n.getViewIdResourceName();
                 if (id != null && (id.endsWith(":id/bottombar_back") || id.endsWith(":id/bottombar_next"))) {
-                    Log.d(TAG, "bottomBar id=" + id + " seen=" + seen);
                     return true;
                 }
                 for (int i = 0; i < n.getChildCount(); i++) {
@@ -283,8 +278,6 @@ public class CommentScrollService extends AccessibilityService {
         } catch (Exception ignored) {
         }
         boolean result = (marked || bottomBar) && commentDescs >= 1;
-        Log.d(TAG, "sheetCheck marked=" + marked + " bottomBar=" + bottomBar
-                + " descs=" + commentDescs + " seen=" + seen);
         return result;
     }
 
