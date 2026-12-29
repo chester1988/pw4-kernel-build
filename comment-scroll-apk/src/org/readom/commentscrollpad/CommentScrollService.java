@@ -28,20 +28,22 @@ import java.util.ArrayDeque;
  * Standalone (no platform signature) accessibility service for WeRead's
  * comment sheet on Kindle PW4 / Readom.
  *
- * Shows two small buttons at the bottom-right only while a scrollable comment
- * sheet is visible. Scrolling uses public accessibility APIs:
+ * Shows two small buttons at the bottom-right only while the highlighted-text
+ * comment popup ("划线" sheet, e.g. only first 3 comments visible) is open.
+ * Scrolling uses public accessibility APIs:
  *   1) ACTION_SCROLL_FORWARD / ACTION_SCROLL_BACKWARD on the comment list node
  *   2) dispatchGesture() confined to that node's bounds as a fallback
  * No INJECT_EVENTS, no Instrumentation.sendPointerSync, no system-img changes.
  *
  * Tunable via Settings.Global (survives APK reinstall):
- *   readom_comment_scroll_markers   comment words, default 评论,想法,划线
- *   readom_comment_scroll_steps     scroll actions per tap, default 3
+ *   readom_comment_scroll_markers   sheet marker words, default 划线
+ *   readom_comment_scroll_steps     scroll actions per tap, default 1
  */
 public class CommentScrollService extends AccessibilityService {
     private static final String TAG = "CommentScrollPad";
-    private static final String DEFAULT_MARKERS = "评论,想法,划线";
+    private static final String DEFAULT_MARKERS = "划线";
     private static final long EVENT_THROTTLE_MS = 150L;
+    private static final long POLL_INTERVAL_MS = 800L;
     private static final long STEP_INTERVAL_MS = 140L;
     private static final int MAX_NODES = 400;
 
@@ -76,10 +78,12 @@ public class CommentScrollService extends AccessibilityService {
         } catch (Exception e) {
             Log.e(TAG, "cannot add overlay", e);
         }
+        mMain.postDelayed(mRefresh, POLL_INTERVAL_MS);
     }
 
     @Override
     public void onDestroy() {
+        mMain.removeCallbacks(mRefresh);
         if (mPad != null && mWindowManager != null) {
             try {
                 mWindowManager.removeViewImmediate(mPad);
@@ -90,13 +94,24 @@ public class CommentScrollService extends AccessibilityService {
         super.onDestroy();
     }
 
+    private final Runnable mRefresh = new Runnable() {
+        @Override public void run() {
+            refreshPad();
+            mMain.postDelayed(this, POLL_INTERVAL_MS);
+        }
+    };
+
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (mPad == null) return;
         long now = SystemClock.uptimeMillis();
         if (now - mLastEventMs < EVENT_THROTTLE_MS) return;
         mLastEventMs = now;
+        refreshPad();
+    }
 
+    private void refreshPad() {
+        if (mPad == null) return;
         final boolean commentSheet = findCommentList() != null;
         mMain.post(new Runnable() {
             @Override public void run() {
@@ -145,14 +160,18 @@ public class CommentScrollService extends AccessibilityService {
         return tv;
     }
 
-    /** Returns the scrollable comment-list node; caller must recycle it. */
+    /** Returns the scrollable highlighted-text comment sheet; caller must recycle it. */
     private AccessibilityNodeInfo findCommentList() {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return null;
+        CharSequence pkg = root.getPackageName();
+        if (pkg == null || !pkg.toString().contains("weread")) {
+            root.recycle();
+            return null;
+        }
         String[] words = readMarkers().split(",");
         DisplayMetrics dm = getResources().getDisplayMetrics();
         Rect bounds = new Rect();
-
         ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<AccessibilityNodeInfo>();
         queue.add(root);
         AccessibilityNodeInfo best = null;
@@ -166,15 +185,17 @@ public class CommentScrollService extends AccessibilityService {
                 if (node.isScrollable()) {
                     node.getBoundsInScreen(bounds);
                     int h = bounds.height();
-                    if (h >= dm.heightPixels * 0.25 && bounds.top >= dm.heightPixels * 0.10) {
-                        boolean marked = containsMarker(node, words, 120);
-                        if (marked) {
-                            int score = h + (bounds.top > dm.heightPixels * 0.35 ? 1000 : 0);
-                            if (score > bestScore) {
-                                if (best != null) best.recycle();
-                                best = AccessibilityNodeInfo.obtain(node);
-                                bestScore = score;
-                            }
+                    int top = bounds.top;
+                    // The comment popup is a full-height RecyclerView (top near 0);
+                    // also accept a partial-height sheet anchored lower on screen.
+                    boolean fullScreen = h >= dm.heightPixels * 0.45 && top <= dm.heightPixels * 0.15;
+                    boolean lower = h >= dm.heightPixels * 0.25 && top >= dm.heightPixels * 0.10;
+                    if ((fullScreen || lower) && isCommentSheet(node, words)) {
+                        int score = h + (top > dm.heightPixels * 0.35 ? 1000 : 0);
+                        if (score > bestScore) {
+                            if (best != null) best.recycle();
+                            best = AccessibilityNodeInfo.obtain(node);
+                            bestScore = score;
                         }
                     }
                 }
@@ -190,22 +211,28 @@ public class CommentScrollService extends AccessibilityService {
         return best;
     }
 
-    private static boolean containsMarker(AccessibilityNodeInfo node, String[] words, int limit) {
+    /**
+     * A highlighted-text comment sheet contains a marker control (e.g. "划线")
+     * and at least one comment entry. Comment text in WeRead e-ink is exposed via
+     * contentDescription, not text, so both must be checked.
+     */
+    private static boolean isCommentSheet(AccessibilityNodeInfo node, String[] words) {
         ArrayDeque<AccessibilityNodeInfo> q = new ArrayDeque<AccessibilityNodeInfo>();
         q.add(node);
         int seen = 0;
+        boolean marked = false;
+        int commentDescs = 0;
         try {
-            while (!q.isEmpty() && seen < limit) {
+            while (!q.isEmpty() && seen < 180) {
                 AccessibilityNodeInfo n = q.removeFirst();
                 seen++;
                 if (n == null) continue;
                 CharSequence text = n.getText();
-                if (text != null) {
-                    String s = text.toString();
-                    for (String w : words) {
-                        if (!w.trim().isEmpty() && s.contains(w.trim())) return true;
-                    }
-                }
+                CharSequence desc = n.getContentDescription();
+                String t = text == null ? "" : text.toString().trim();
+                String d = desc == null ? "" : desc.toString().trim();
+                if (matches(t, words) || matches(d, words)) marked = true;
+                if (d.length() >= 4 && !matchesAny(d, words)) commentDescs++;
                 for (int i = 0; i < n.getChildCount(); i++) {
                     AccessibilityNodeInfo child = n.getChild(i);
                     if (child != null) q.addLast(child);
@@ -214,13 +241,30 @@ public class CommentScrollService extends AccessibilityService {
             }
         } catch (Exception ignored) {
         }
+        return marked && commentDescs >= 1;
+    }
+
+    private static boolean matches(String value, String[] words) {
+        if (value.isEmpty()) return false;
+        for (String w : words) {
+            String m = w.trim();
+            if (!m.isEmpty() && value.equals(m)) return true;
+        }
+        return false;
+    }
+
+    private static boolean matchesAny(String value, String[] words) {
+        for (String w : words) {
+            String m = w.trim();
+            if (!m.isEmpty() && value.contains(m)) return true;
+        }
         return false;
     }
 
     private void scroll(final boolean down) {
         if (mScrolling) return;
         mScrolling = true;
-        final int total = Math.max(1, readInt("readom_comment_scroll_steps", 3));
+        final int total = Math.max(1, readInt("readom_comment_scroll_steps", 1));
         scrollStep(down, 0, total);
     }
 
