@@ -181,7 +181,7 @@ jobs:
             --public-initramfs inputs/public_initramfs_payload.bin \
             --cmdline inputs/cmdline.txt \
             --kernel-source "$GITHUB_WORKSPACE/k4.1-stock" --kernel-output "$GITHUB_WORKSPACE/stock-out" \
-            --footprint inputs/footprint.json \
+            --footprint footprint/footprint.json \
             --output module-out || { echo "--- MODULE BUILD LOG ---"; cat module-out/build.log; exit 1; }
           cat module-out/build-result.json
 
