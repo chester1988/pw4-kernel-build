@@ -59,15 +59,15 @@ jobs:
           export ARCH=arm
           export CROSS_COMPILE="$GITHUB_WORKSPACE/toolchain/bin/arm-linux-androidkernel-"
           export KCFLAGS="-fno-pic -fno-pie"
-          export HOSTCFLAGS="-Wall -O2 -fomit-frame-pointer -std=gnu89 -fcommon"
           export KBUILD_BUILD_TIMESTAMP='Wed Oct 7 00:00:00 UTC 2026'
+          HOST_CFLAGS="-Wall -O2 -fomit-frame-pointer -std=gnu89 -fcommon"
           mkdir -p out
           (cd k4.1 && KCONFIG_CONFIG="$GITHUB_WORKSPACE/out/.config" ARCH=arm \
             scripts/kconfig/merge_config.sh -m -O "$GITHUB_WORKSPACE/out" \
             "$GITHUB_WORKSPACE/port/stock-kernel-config.txt" \
             "$GITHUB_WORKSPACE/port/android-4.1-draft.config")
-          make -C k4.1 O="$GITHUB_WORKSPACE/out" ARCH=arm olddefconfig
-          make -C k4.1 O="$GITHUB_WORKSPACE/out" -j2 zImage
+          make -C k4.1 O="$GITHUB_WORKSPACE/out" ARCH=arm HOSTCFLAGS="$HOST_CFLAGS" olddefconfig
+          make -C k4.1 O="$GITHUB_WORKSPACE/out" -j2 ARCH=arm HOSTCFLAGS="$HOST_CFLAGS" zImage
           ls -lh out/arch/arm/boot/zImage
           sha256sum out/arch/arm/boot/zImage
 
