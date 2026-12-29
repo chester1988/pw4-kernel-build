@@ -215,18 +215,20 @@ public class CommentScrollService extends AccessibilityService {
     }
 
     /**
-     * A highlighted-text comment sheet contains a marker control (e.g. "划线")
-     * and at least one comment entry. Comment text in WeRead e-ink is exposed via
-     * contentDescription, not text, so both must be checked.
+     * A highlighted-text comment sheet shows a marker control ("划线") at the top
+     * while unscrolled, and a bottom bar (bottombar_back/prev/next) that stays
+     * present after the list scrolls the marker off screen. Comment text in
+     * WeRead e-ink is exposed via contentDescription, not text.
      */
     private static boolean isCommentSheet(AccessibilityNodeInfo node, String[] words) {
         ArrayDeque<AccessibilityNodeInfo> q = new ArrayDeque<AccessibilityNodeInfo>();
         q.add(node);
         int seen = 0;
         boolean marked = false;
+        boolean bottomBar = false;
         int commentDescs = 0;
         try {
-            while (!q.isEmpty() && seen < 180) {
+            while (!q.isEmpty() && seen < 220) {
                 AccessibilityNodeInfo n = q.removeFirst();
                 seen++;
                 if (n == null) continue;
@@ -234,7 +236,11 @@ public class CommentScrollService extends AccessibilityService {
                 CharSequence desc = n.getContentDescription();
                 String t = text == null ? "" : text.toString().trim();
                 String d = desc == null ? "" : desc.toString().trim();
+                String id = n.getViewIdResourceName();
                 if (matches(t, words) || matches(d, words)) marked = true;
+                if (id != null && (id.endsWith(":id/bottombar_back") || id.endsWith(":id/bottombar_next"))) {
+                    bottomBar = true;
+                }
                 if (d.length() >= 4 && !matchesAny(d, words)) commentDescs++;
                 for (int i = 0; i < n.getChildCount(); i++) {
                     AccessibilityNodeInfo child = n.getChild(i);
@@ -244,7 +250,7 @@ public class CommentScrollService extends AccessibilityService {
             }
         } catch (Exception ignored) {
         }
-        return marked && commentDescs >= 1;
+        return (marked || bottomBar) && commentDescs >= 1;
     }
 
     private static boolean matches(String value, String[] words) {
