@@ -79,19 +79,18 @@ jobs:
             --output footprint
           cat footprint/footprint.json
 
-      - name: Upload kernel artifacts
+      - name: Print build hashes
+        if: always()
+        run: |
+          sha256sum out/arch/arm/boot/zImage out/.config 2>/dev/null || true
+
+      - name: Upload kernel footprint
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: pw4-kernel-zimage
+          name: pw4-kernel-footprint
           if-no-files-found: warn
           include-hidden-files: true
           path: |
-            out/arch/arm/boot/zImage
-            out/arch/arm/boot/Image
-            out/arch/arm/boot/compressed/vmlinux
             out/.config
-            out/vmlinux
-            out/System.map
             footprint/footprint.json
-            footprint/decompressor-disassembly.txt
