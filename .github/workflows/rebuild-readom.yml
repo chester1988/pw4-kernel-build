@@ -34,6 +34,11 @@ jobs:
           mtext = man.read_text()
           assert old in mtext
           man.write_text(mtext.replace(old, new))
+          prof = json.loads(Path('readom-src/boot/profiles/pw4-5.18.1.1.1.json').read_text())
+          sr = Path('inputs/screens-build-result.json')
+          sd = json.loads(sr.read_text())
+          sd['supported'] = [prof['supported_zh'], prof['supported_en']]
+          sr.write_text(json.dumps(sd, indent=2) + '\n')
           print('patched preinit conf and manifest system sha ->', new)
           PY
           mkdir -p stage/installer stage/screens stage/bundled
