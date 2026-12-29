@@ -27,7 +27,7 @@ jobs:
           old = '0645281d45c47c9be67a305be06cdaab8d875e9a67389433f173c8bdd2a91b77'
           new = '1491ef75d33d3bb2d8a305700a7dba47c79512839b9aa7d483a9d204ef2591d0'
           conf = Path('inputs/pw3-preinit.conf')
-          text = conf.read_text()
+          text = conf.read_text().rstrip('\n') + '\n'
           assert old in text
           Path('inputs/pw3-preinit-patched.conf').write_text(text.replace(old, new))
           man = Path('inputs/manifest.json')
