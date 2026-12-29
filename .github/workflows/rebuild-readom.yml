@@ -47,6 +47,7 @@ jobs:
           cp inputs/pw3_data_template.bin stage/installer/pw3_data_template.bin
           cp inputs/pw3_screens.bin stage/screens/screens.bin
           cp inputs/screens-build-result.json stage/screens/build-result.json
+          cp screens/screens.h screens/screens-data.h stage/screens/
           cp inputs/pw4_bundled_epdc.bin stage/bundled/epdc_ED060KC4.fw
           cp inputs/pw4_bundled_wifi.bin stage/bundled/fw_bcmdhd_sr.bin
           cp inputs/pw4_bundled_nvram.bin stage/bundled/nvram_wfo.txt
