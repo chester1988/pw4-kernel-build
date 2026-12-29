@@ -91,6 +91,7 @@ jobs:
           git -C k4.1 init -q
           python3 port/apply-patch-series.py k4.1 port/patches/*.patch
           sed -n '62p' k4.1/drivers/char/rex_hall.c
+          sed -n '583,605p' k4.1/drivers/char/rex_hall.c
 
       - name: Build unpatched stock kernel tree for the handoff module
         run: |
