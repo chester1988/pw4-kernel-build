@@ -1,0 +1,81 @@
+name: Build PW4 Android kernel (SW_LID cover patch)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            lzop libncurses-dev bc flex bison build-essential git python3 curl ca-certificates
+
+      - name: Download and verify Amazon GPL 5.18.1.1.1 kernel source
+        run: |
+          curl -fL --retry 3 --connect-timeout 30 \
+            -o gpl.tar.gz https://kindledownloads.s3.amazonaws.com/Kindle_src_5.18.1.1.1_4769680023.tar.gz
+          echo "dba51e8ea149859289613c54828150e303412c760456828a87d1c8abef0a2bca  gpl.tar.gz" | sha256sum -c -
+          tar -xzf gpl.tar.gz gplrelease/linux-4.1.15.tar.gz
+          echo "2f23721d545186bdd6fc83d3b0a3e13024e6ac1826594f410c817bb571f4a054  gplrelease/linux-4.1.15.tar.gz" | sha256sum -c -
+          mkdir -p k4.1
+          tar -xzf gplrelease/linux-4.1.15.tar.gz -C k4.1
+          sed -n '62p' k4.1/drivers/char/rex_hall.c
+
+      - name: Materialize AOSP arm-linux-androideabi-4.9 toolchain (pinned)
+        run: |
+          REV=0390252b6bcc6217966ade31d07f8b12f6f78f89
+          mkdir -p toolchain
+          if curl -fL --retry 2 --connect-timeout 30 -o gcc49.tar.gz \
+            "https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/+archive/${REV}.tar.gz"; then
+            tar -xzf gcc49.tar.gz -C toolchain
+          else
+            echo "googlesource archive failed; falling back to TUNA mirror"
+            git init -q toolchain
+            git -C toolchain remote add origin \
+              https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9
+            git -C toolchain fetch --depth 1 origin "$REV"
+            git -C toolchain checkout -q FETCH_HEAD
+          fi
+          test -x toolchain/bin/arm-linux-androidkernel-gcc
+          toolchain/bin/arm-linux-androidkernel-gcc --version
+
+      - name: Apply 0001-0038 PW4 patch series
+        run: |
+          mkdir -p port
+          tar -xzf pw4-port.tgz -C port
+          git -C k4.1 init -q
+          python3 port/apply-patch-series.py k4.1 port/patches/*.patch
+          sed -n '62p' k4.1/drivers/char/rex_hall.c
+
+      - name: Merge config and build zImage
+        run: |
+          export ARCH=arm
+          export CROSS_COMPILE="$GITHUB_WORKSPACE/toolchain/bin/arm-linux-androidkernel-"
+          export KCFLAGS="-fno-pic -fno-pie"
+          export KBUILD_BUILD_TIMESTAMP='Wed Oct 7 00:00:00 UTC 2026'
+          mkdir -p out
+          (cd k4.1 && KCONFIG_CONFIG="$GITHUB_WORKSPACE/out/.config" ARCH=arm \
+            scripts/kconfig/merge_config.sh -m -O "$GITHUB_WORKSPACE/out" \
+            "$GITHUB_WORKSPACE/port/stock-kernel-config.txt" \
+            "$GITHUB_WORKSPACE/port/android-4.1-draft.config")
+          make -C k4.1 O="$GITHUB_WORKSPACE/out" ARCH=arm olddefconfig
+          make -C k4.1 O="$GITHUB_WORKSPACE/out" -j2 zImage
+          ls -lh out/arch/arm/boot/zImage
+          sha256sum out/arch/arm/boot/zImage
+
+      - name: Upload kernel artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pw4-kernel-zimage
+          if-no-files-found: warn
+          path: |
+            out/arch/arm/boot/zImage
+            out/.config
+            out/System.map
