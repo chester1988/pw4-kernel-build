@@ -177,6 +177,7 @@ public class CommentScrollService extends AccessibilityService {
             return null;
         }
         String[] words = readMarkers().split(",");
+        boolean bottomBar = hasSheetBottomBar(root);
         DisplayMetrics dm = getResources().getDisplayMetrics();
         Rect bounds = new Rect();
         ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<AccessibilityNodeInfo>();
@@ -197,7 +198,7 @@ public class CommentScrollService extends AccessibilityService {
                     // also accept a partial-height sheet anchored lower on screen.
                     boolean fullScreen = h >= dm.heightPixels * 0.45 && top <= dm.heightPixels * 0.15;
                     boolean lower = h >= dm.heightPixels * 0.25 && top >= dm.heightPixels * 0.10;
-                    boolean sheet = isCommentSheet(node, words);
+                    boolean sheet = isCommentSheet(node, words, bottomBar);
                     Log.d(TAG, "scrollable " + bounds + " screenH=" + dm.heightPixels
                             + " full=" + fullScreen + " lower=" + lower + " sheet=" + sheet);
                     if ((fullScreen || lower) && sheet) {
@@ -222,17 +223,45 @@ public class CommentScrollService extends AccessibilityService {
     }
 
     /**
-     * A highlighted-text comment sheet shows a marker control ("划线") at the top
-     * while unscrolled, and a bottom bar (bottombar_back/prev/next) that stays
-     * present after the list scrolls the marker off screen. Comment text in
-     * WeRead e-ink is exposed via contentDescription, not text.
+     * The sheet's bottom bar (bottombar_back/prev/next) is a sibling of the
+     * scrollable list, not inside it.
      */
-    private static boolean isCommentSheet(AccessibilityNodeInfo node, String[] words) {
+    private static boolean hasSheetBottomBar(AccessibilityNodeInfo root) {
+        ArrayDeque<AccessibilityNodeInfo> q = new ArrayDeque<AccessibilityNodeInfo>();
+        q.add(root);
+        int seen = 0;
+        try {
+            while (!q.isEmpty() && seen < 140) {
+                AccessibilityNodeInfo n = q.removeFirst();
+                seen++;
+                if (n == null) continue;
+                String id = n.getViewIdResourceName();
+                if (id != null && (id.endsWith(":id/bottombar_back") || id.endsWith(":id/bottombar_next"))) {
+                    Log.d(TAG, "bottomBar id=" + id + " seen=" + seen);
+                    return true;
+                }
+                for (int i = 0; i < n.getChildCount(); i++) {
+                    AccessibilityNodeInfo child = n.getChild(i);
+                    if (child != null) q.addLast(child);
+                }
+                if (n != root) n.recycle();
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    /**
+     * A highlighted-text comment sheet shows a marker control ("划线") at the top
+     * while unscrolled, and a bottom bar that stays present after the list
+     * scrolls the marker off screen. Comment text in WeRead e-ink is exposed via
+     * contentDescription, not text.
+     */
+    private static boolean isCommentSheet(AccessibilityNodeInfo node, String[] words, boolean bottomBar) {
         ArrayDeque<AccessibilityNodeInfo> q = new ArrayDeque<AccessibilityNodeInfo>();
         q.add(node);
         int seen = 0;
         boolean marked = false;
-        boolean bottomBar = false;
         int commentDescs = 0;
         try {
             while (!q.isEmpty() && seen < 220) {
@@ -243,11 +272,7 @@ public class CommentScrollService extends AccessibilityService {
                 CharSequence desc = n.getContentDescription();
                 String t = text == null ? "" : text.toString().trim();
                 String d = desc == null ? "" : desc.toString().trim();
-                String id = n.getViewIdResourceName();
                 if (matches(t, words) || matches(d, words)) marked = true;
-                if (id != null && (id.endsWith(":id/bottombar_back") || id.endsWith(":id/bottombar_next"))) {
-                    bottomBar = true;
-                }
                 if (d.length() >= 4 && !matchesAny(d, words)) commentDescs++;
                 for (int i = 0; i < n.getChildCount(); i++) {
                     AccessibilityNodeInfo child = n.getChild(i);
