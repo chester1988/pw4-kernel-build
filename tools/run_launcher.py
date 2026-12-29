@@ -5,19 +5,22 @@
    (the 512 MiB system.raw.img is not uploaded; our patched system.img changes
    only one byte inside framework-res.apk and keeps build.prop identical).
 2. GCC 11 on ubuntu-22.04 emits format-truncation warnings that gcc49 did not;
-   demote those new warning classes from -Werror to warnings.
+   demote those new warning classes from -Werror to warnings. Also point -I at
+   the uploaded preinit headers used by installer/install/fatcheck.c.
 """
-import sys
+import os, sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'readom-src' / 'boot'))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'readom-src' / 'boot'))
 import build_launcher  # noqa: E402
 
 build_launcher.build_incremental = lambda image, expect_sha256: 'eng.u.20261127.053955'
 
 _orig_run = build_launcher.subprocess.run
 _EXTRA = ['-Wno-error=format-truncation', '-Wno-error=stringop-truncation',
-          '-Wno-error=array-bounds', '-Wno-error=maybe-uninitialized']
+          '-Wno-error=array-bounds', '-Wno-error=maybe-uninitialized',
+          '-I', str(ROOT / 'preinit')]
 
 
 def _run(cmd, *args, **kwargs):
